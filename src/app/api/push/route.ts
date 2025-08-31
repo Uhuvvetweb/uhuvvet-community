@@ -1,6 +1,6 @@
 import sql from "@/lib/db";
-import { NextResponse, NextRequest } from "next/server";
-import webpush, { PushSubscription } from "web-push";
+import { NextResponse, type NextRequest } from "next/server";
+import webpush, { type PushSubscription } from "web-push";
 
 webpush.setVapidDetails(
   "https://vibe.ambe.dev",
@@ -14,12 +14,37 @@ export async function POST(request: NextRequest) {
     userid: string;
   };
 
-  if (!subscription || !userid) return;
+  if (!subscription || !userid) {
+    return NextResponse.json(
+      { error: "Missing subscription or userid" },
+      { status: 400 },
+    );
+  }
 
-  await sql(
-    "INSERT INTO subscriptions (subscription, userid) VALUES ($1, $2) ON CONFLICT (userid) DO UPDATE SET subscription = excluded.subscription",
-    [JSON.stringify(subscription), userid],
-  );
+  try {
+    const existingUser = await sql("SELECT id FROM users WHERE id = $1", [
+      userid,
+    ]);
 
-  return NextResponse.json("OK");
+    if (existingUser.length === 0) {
+      // Create a basic user record if it doesn't exist
+      await sql(
+        "INSERT INTO users (id, name, username) VALUES ($1, $2, $3) ON CONFLICT (id) DO NOTHING",
+        [userid, "User", `user_${userid.slice(-8)}`],
+      );
+    }
+
+    await sql(
+      "INSERT INTO subscriptions (subscription, userid) VALUES ($1, $2) ON CONFLICT (userid) DO UPDATE SET subscription = excluded.subscription",
+      [JSON.stringify(subscription), userid],
+    );
+
+    return NextResponse.json("OK");
+  } catch (error) {
+    console.error("Push subscription error:", error);
+    return NextResponse.json(
+      { error: "Failed to save subscription" },
+      { status: 500 },
+    );
+  }
 }
